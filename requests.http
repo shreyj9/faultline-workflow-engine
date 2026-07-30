@@ -1,0 +1,28 @@
+### Health
+GET http://localhost:8080/actuator/health
+
+### Create workflow
+POST http://localhost:8080/api/v1/workflows
+Content-Type: application/json
+
+{
+  "name": "release-pipeline",
+  "idempotencyKey": "release-pipeline-001",
+  "tasks": [
+    {"key":"build","type":"DELAY","payload":"{\"milliseconds\":250}"},
+    {"key":"test","type":"ECHO","payload":"{\"suite\":\"unit\"}","dependsOn":["build"]},
+    {"key":"deploy","type":"NOOP","dependsOn":["test"]}
+  ]
+}
+
+### Start; replace id
+POST http://localhost:8080/api/v1/workflows/{{workflowId}}/start
+
+### State
+GET http://localhost:8080/api/v1/workflows/{{workflowId}}
+
+### Events
+GET http://localhost:8080/api/v1/workflows/{{workflowId}}/events
+
+### Replay plan
+GET http://localhost:8080/api/v1/workflows/{{workflowId}}/replay-plan

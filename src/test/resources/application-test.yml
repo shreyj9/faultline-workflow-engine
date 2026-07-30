@@ -1,0 +1,16 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:faultline;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate.ddl-auto: create-drop
+    open-in-view: false
+  flyway.enabled: false
+faultline:
+  scheduler.enabled: false
+  lease.duration: 5s
+  retry:
+    base-delay: 10ms
+    max-delay: 100ms
