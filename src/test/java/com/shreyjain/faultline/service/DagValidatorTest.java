@@ -40,4 +40,17 @@ class DagValidatorTest {
                 .hasMessageContaining("missing task");
     }
 
+
+    @Test
+    void rejectsDuplicateTaskKeys() {
+        List<CreateTaskRequest> tasks = List.of(
+                task("build"),
+                task("build")
+        );
+
+        assertThatThrownBy(() -> validator.validate(tasks))
+                .isInstanceOf(BadRequest.class)
+                .hasMessageContaining("Duplicate");
+    }
+
 }
