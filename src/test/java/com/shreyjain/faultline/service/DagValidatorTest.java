@@ -26,4 +26,18 @@ class DagValidatorTest {
     private CreateTaskRequest task(String key, String... parents) {
         return new CreateTaskRequest(key, "NOOP", "{}", List.of(parents), 3);
     }
+
+
+    @Test
+    void rejectsMissingDependencies() {
+        List<CreateTaskRequest> tasks = List.of(
+                task("build"),
+                task("deploy", "missing-task")
+        );
+
+        assertThatThrownBy(() -> validator.validate(tasks))
+                .isInstanceOf(BadRequest.class)
+                .hasMessageContaining("missing task");
+    }
+
 }
