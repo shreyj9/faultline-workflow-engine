@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FaultLine | Workflow Operations</title>
+<style>
+* { box-sizing: border-box; }
+body {
+    background: #0b1120;
+    color: #e2e8f0;
+    font-family: system-ui, sans-serif;
+    margin: 0;
+}
+header {
+    padding: 24px 5%;
+    border-bottom: 1px solid #263449;
+    background: #101827;
+}
+h1 { margin: 0; font-size: 28px; }
+h2 { font-size: 19px; margin-top: 0; }
+p, small { color: #94a3b8; }
+main { max-width: 1250px; margin: auto; padding: 28px; }
+.panel {
+    background: #131d2e;
+    border: 1px solid #29374b;
+    padding: 22px;
+    border-radius: 12px;
+    margin-bottom: 20px;
+}
+.grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit,minmax(300px,1fr));
+    gap: 20px;
+}
+button {
+    background: #2563eb;
+    color: white;
+    border: 0;
+    padding: 10px 16px;
+    border-radius: 7px;
+    cursor: pointer;
+    margin: 4px;
+}
+button:hover { filter: brightness(1.15); }
+button:disabled { opacity: .4; cursor: not-allowed; }
+.secondary { background: #334155; }
+.warning { background: #b45309; }
+input, textarea {
+    width: 100%;
+    background: #0b1120;
+    color: #e2e8f0;
+    border: 1px solid #334155;
+    padding: 12px;
+    border-radius: 7px;
+    margin: 8px 0;
+}
+textarea { min-height: 230px; font-family: monospace; }
+pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: #cbd5e1;
+    font-size: 12px;
+}
+.stats {
+    display: grid;
+    grid-template-columns: repeat(4,1fr);
+    gap: 12px;
+}
+.stat {
+    background: #0b1120;
+    border-radius: 8px;
+    padding: 15px;
+}
+.stat strong { display: block; font-size: 26px; }
+.task {
+    border-left: 4px solid #64748b;
+    background: #0b1120;
+    padding: 14px;
+    margin: 12px 0;
+    border-radius: 6px;
+}
+.COMPLETED { border-color: #22c55e; color: #4ade80; }
+.RUNNING { border-color: #3b82f6; color: #60a5fa; }
+.DEAD_LETTER, .FAILED {
+    border-color: #ef4444; color: #f87171;
+}
+.RETRY_WAIT { border-color: #f59e0b; color: #fbbf24; }
+.event {
+    padding: 10px 0;
+    border-bottom: 1px solid #263449;
+    font-size: 13px;
+}
+#message { min-height: 24px; }
+svg { width: 100%; min-height: 120px; }
+@media(max-width:600px) {
+    .stats { grid-template-columns: repeat(2,1fr); }
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>FaultLine <span style="color:#60a5fa">V2</span></h1>
+<p>Distributed Workflow Execution & Recovery</p>
+</header>
+
+<main>
+
+<div id="message"></div>
+
+<div class="grid">
+
+<section class="panel">
+<h2>Submit workflow</h2>
+<button onclick="template(false)">RepoLens Monitor</button>
+<button class="secondary" onclick="template(true)">Failure Demo</button>
+<textarea id="definition" aria-label="Workflow JSON"></textarea>
+<button id="submit" onclick="create()">Create & Start</button>
+</section>
+
+<section class="panel">
+<h2>Workflow controls</h2>
+<input id="workflowId" placeholder="Workflow UUID">
+<button onclick="load()">Load workflow</button>
+<button class="warning" id="resume" onclick="action('resume')">
+Resume failed workflow
+</button>
+<button class="secondary" id="replay" onclick="action('replay')">
+Full replay
+</button>
+<h3 id="name">No workflow selected</h3>
+<strong id="status">—</strong>
+<p>Completed task outputs are preserved during selective recovery.</p>
+</section>
+
+</div>
+
+<section class="panel">
+<h2>Execution overview</h2>
+<div class="stats">
+<div class="stat"><small>Total tasks</small><strong id="total">0</strong></div>
+<div class="stat"><small>Completed</small><strong id="completed">0</strong></div>
+<div class="stat"><small>Running</small><strong id="running">0</strong></div>
+<div class="stat"><small>Dead letter</small><strong id="failed">0</strong></div>
+</div>
+</section>
+
+<section class="panel">
+<h2>Workflow dependency graph</h2>
+<svg id="graph"></svg>
+</section>
+
+<div class="grid">
+<section class="panel">
+<h2>Task execution details</h2>
+<div id="tasks"></div>
+</section>
+<section class="panel">
+<h2>Event timeline</h2>
+<div id="events"></div>
+</section>
+</div>
+
+</main>
+
+<script>
+const base = '/api/v1/workflows';
+const el = id => document.getElementById(id);
+let current = null;
+let loading = false;
+
+function message(text) {
+    el('message').textContent = text;
+}
+
+async function api(path, method='GET', body=null) {
+    const response = await fetch(base + path, {
+        method,
+        headers: {'Content-Type':'application/json'},
+        ...(body ? {body:JSON.stringify(body)} : {})
+    });
+
+    if (!response.ok) {
+        throw new Error(await response.text());
+    }
+    return response.json();
+}
+
+function template(fail) {
+    el('definition').value = JSON.stringify({
+        name: fail ? 'Failure recovery demo' : 'RepoLens monitoring',
+        tasks: [
+            {key:'prepare',type:'NOOP'},
+            {
+                key:'check-service',
+                type:fail?'FAIL':'HTTP_PROBE',
+                maxAttempts:2,
+                dependsOn:['prepare']
+            },
+            {
+                key:'finish',
+                type:'ECHO',
+                payload:'{"message":"Workflow finished"}',
+                dependsOn:['check-service']
+            }
+        ]
+    },null,2);
+}
+
+async function create() {
+    el('submit').disabled = true;
+    try {
+        const data = JSON.parse(el('definition').value);
+        data.idempotencyKey = crypto.randomUUID();
+        const workflow = await api('', 'POST', data);
+
+        el('workflowId').value = workflow.id;
+        current = workflow.id;
+        localStorage.setItem('faultline-workflow', current);
+
+        await api('/'+current+'/start','POST');
+        await refresh();
+        message('Workflow submitted successfully.');
+    } catch(e) {
+        message(e.message);
+    } finally {
+        el('submit').disabled = false;
+    }
+}
+
+async function load() {
+    const id = el('workflowId').value.trim();
+    if (!/^[0-9a-f-]{36}$/i.test(id)) {
+        message('Enter a valid workflow UUID.');
+        return;
+    }
+    current = id;
+    localStorage.setItem('faultline-workflow',current);
+    await refresh();
+}
+
+async function action(type) {
+    if (!current) return;
+    try {
+        await api('/'+current+'/'+type,'POST');
+        await refresh();
+        message(type+' requested successfully.');
+    } catch(e) {
+        message(e.message);
+    }
+}
+
+function add(parent,tag,text,cls='') {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = cls;
+    parent.appendChild(node);
+    return node;
+}
+
+function graph(tasks) {
+    const svg = el('graph');
+    svg.replaceChildren();
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const levels = new Map();
+    const positions = new Map();
+
+    for (let i=0;i<tasks.length;i++) {
+        for (const t of tasks) {
+            if (t.dependsOn.every(p=>levels.has(p))) {
+                levels.set(t.key,Math.max(
+                    0,...t.dependsOn.map(p=>levels.get(p)+1)
+                ));
+            }
+        }
+    }
+
+    const counts = new Map();
+
+    for (const t of tasks) {
+        const level=levels.get(t.key)||0;
+        const row=counts.get(level)||0;
+        counts.set(level,row+1);
+        positions.set(t.key,{x:20+level*210,y:20+row*80});
+    }
+
+    const width=Math.max(220,...Array.from(
+        positions.values(),p=>p.x+190));
+    const height=Math.max(100,...Array.from(
+        positions.values(),p=>p.y+70));
+
+    svg.setAttribute('viewBox',`0 0 ${width} ${height}`);
+
+    function shape(tag,attrs,text) {
+        const n=document.createElementNS(ns,tag);
+        Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));
+        if(text!==undefined)n.textContent=text;
+        svg.appendChild(n);
+    }
+
+    for(const t of tasks) {
+        const p=positions.get(t.key);
+        for(const dep of t.dependsOn) {
+            const from=positions.get(dep);
+            if(from)shape('line',{
+                x1:from.x+170,y1:from.y+27,
+                x2:p.x,y2:p.y+27,
+                stroke:'#64748b','stroke-width':2
+            });
+        }
+    }
+
+    const colors={
+        COMPLETED:'#22c55e',
+        RUNNING:'#3b82f6',
+        DEAD_LETTER:'#ef4444',
+        RETRY_WAIT:'#f59e0b',
+        PENDING:'#64748b'
+    };
+
+    for(const t of tasks) {
+        const p=positions.get(t.key);
+        shape('rect',{
+            x:p.x,y:p.y,width:170,height:55,rx:8,
+            fill:'#0b1120',
+            stroke:colors[t.status]||'#64748b'
+        });
+        shape('text',{
+            x:p.x+10,y:p.y+21,fill:'#e2e8f0','font-size':12
+        },t.key.slice(0,23));
+        shape('text',{
+            x:p.x+10,y:p.y+39,
+            fill:colors[t.status]||'#64748b','font-size':10
+        },t.status);
+    }
+}
+
+async function refresh() {
+    if (!current || loading) return;
+    loading=true;
+    const id=current;
+
+    try {
+        const [w,events]=await Promise.all([
+            api('/'+id),
+            api('/'+id+'/events')
+        ]);
+
+        if(id!==current)return;
+
+        el('name').textContent=w.name;
+        el('status').textContent=w.status;
+        el('status').className=w.status;
+
+        el('total').textContent=w.tasks.length;
+        el('completed').textContent=w.tasks.filter(
+            t=>t.status==='COMPLETED').length;
+        el('running').textContent=w.tasks.filter(
+            t=>t.status==='RUNNING').length;
+        el('failed').textContent=w.tasks.filter(
+            t=>t.status==='DEAD_LETTER').length;
+
+        const active=w.tasks.some(t=>t.status==='RUNNING');
+        el('resume').disabled=w.status!=='FAILED'||active;
+        el('replay').disabled=active||
+            !['FAILED','COMPLETED'].includes(w.status);
+
+        el('tasks').replaceChildren();
+
+        for(const t of w.tasks) {
+            const card=add(el('tasks'),'div','','task '+t.status);
+            add(card,'strong',t.key+' — '+t.status);
+            add(card,'p',t.type+' | Attempts: '+
+                t.attemptCount+'/'+t.maxAttempts);
+            add(card,'small','Dependencies: '+
+                (t.dependsOn.join(', ')||'None'));
+            if(t.result)add(card,'pre',t.result);
+            if(t.error)add(card,'pre',t.error);
+        }
+
+        el('events').replaceChildren();
+
+        for(const e of events.slice().reverse()) {
+            const row=add(el('events'),'div','','event');
+            add(row,'strong',e.type);
+            add(row,'p',e.message);
+            add(row,'small',new Date(e.createdAt).toLocaleString());
+        }
+
+        graph(w.tasks);
+    }catch(e){
+        message(e.message);
+    }finally{
+        loading=false;
+    }
+}
+
+template(false);
+el('resume').disabled=true;
+el('replay').disabled=true;
+
+const previous=localStorage.getItem('faultline-workflow');
+if(previous){
+    el('workflowId').value=previous;
+    load();
+}
+setInterval(refresh,1500);
+</script>
+</body>
+</html>
