@@ -37,4 +37,15 @@ public interface TaskRepository extends JpaRepository<TaskEntity, UUID> {
     @Query("select t.workflow.id from TaskEntity t where t.id = :id")
     java.util.Optional<UUID> findWorkflowIdForTask(
             @Param("id") UUID id);
+
+    @Query("""
+            select t.id from TaskEntity t
+            where t.status =
+                com.shreyjain.faultline.domain.TaskStatus.RUNNING
+              and (t.executionDeadline is null
+                   or t.executionDeadline <= :now)
+            order by t.createdAt asc, t.id asc
+            """)
+    List<UUID> findExpiredExecutionIds(
+            @Param("now") Instant now, Pageable pageable);
 }

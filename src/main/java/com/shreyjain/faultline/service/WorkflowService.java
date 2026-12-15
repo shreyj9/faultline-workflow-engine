@@ -122,6 +122,8 @@ public class WorkflowService {
         for (TaskEntity task : workflowTasks) {
             task.setStatus(TaskStatus.PENDING);
             task.setAttemptCount(0);
+            task.setExecutionToken(null);
+            task.setExecutionDeadline(null);
             task.setNextAttemptAt(null);
             task.setResult(null);
             task.setError(null);

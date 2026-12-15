@@ -125,7 +125,8 @@ public final class ExecutionEngine {
     }
 
     public record ClaimedTask(UUID id, UUID workflowId, String key,
-                              String type, String payload, int attempt, int maxAttempts) {}
+                              String type, String payload, int attempt,
+                              int maxAttempts, String executionToken) {}
 
     @Service
     public static class TaskStateService {
@@ -133,12 +134,16 @@ public final class ExecutionEngine {
         private final TaskDependencyRepository dependencies;
         private final WorkflowRepository workflows;
         private final RetryPolicy retry;
+        private final FaultlineProperties properties;
         private final EventService events;
 
         public TaskStateService(TaskRepository tasks, TaskDependencyRepository dependencies,
-                                WorkflowRepository workflows, RetryPolicy retry, EventService events) {
+                                WorkflowRepository workflows, RetryPolicy retry,
+                                EventService events,
+                                FaultlineProperties properties) {
             this.tasks = tasks; this.dependencies = dependencies; this.workflows = workflows;
             this.retry = retry; this.events = events;
+            this.properties = properties;
         }
 
         @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -161,13 +166,18 @@ public final class ExecutionEngine {
                 return Optional.empty();
             if (dependencies.countIncompleteDependencies(id) > 0) return Optional.empty();
             task.setStatus(TaskStatus.RUNNING);
+            task.setExecutionToken(UUID.randomUUID().toString());
+            task.setExecutionDeadline(
+                    Instant.now().plus(properties.lease().duration()));
             task.setAttemptCount(task.getAttemptCount() + 1);
             task.setNextAttemptAt(null);
             tasks.save(task);
             events.record(task.getWorkflow().getId(), id, EventType.TASK_STARTED,
                     "Task " + task.getTaskKey() + " attempt " + task.getAttemptCount());
             return Optional.of(new ClaimedTask(id, task.getWorkflow().getId(), task.getTaskKey(),
-                    task.getTaskType(), task.getPayload(), task.getAttemptCount(), task.getMaxAttempts()));
+                    task.getTaskType(), task.getPayload(),
+                    task.getAttemptCount(), task.getMaxAttempts(),
+                    task.getExecutionToken()));
         }
 
         @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -178,9 +188,15 @@ public final class ExecutionEngine {
             TaskEntity task = tasks.findById(claimed.id()).orElseThrow();
 
             if (task.getStatus() != TaskStatus.RUNNING
-                    || task.getAttemptCount() != claimed.attempt()) {
+                    || claimed.executionToken() == null
+                    || !Objects.equals(task.getExecutionToken(),
+                                      claimed.executionToken())
+                    || task.getExecutionDeadline() == null
+                    || !task.getExecutionDeadline().isAfter(Instant.now())) {
                 return;
             }
+            task.setExecutionToken(null);
+            task.setExecutionDeadline(null);
             task.setStatus(TaskStatus.COMPLETED);
             task.setResult(result);
             task.setError(null);
@@ -203,10 +219,55 @@ public final class ExecutionEngine {
             TaskEntity task = tasks.findById(claimed.id()).orElseThrow();
 
             if (task.getStatus() != TaskStatus.RUNNING
-                    || task.getAttemptCount() != claimed.attempt()) {
+                    || claimed.executionToken() == null
+                    || !Objects.equals(task.getExecutionToken(),
+                                      claimed.executionToken())
+                    || task.getExecutionDeadline() == null
+                    || !task.getExecutionDeadline().isAfter(Instant.now())) {
                 return;
             }
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            recordFailure(task, claimed, message);
+        }
+
+        @Transactional(isolation = Isolation.READ_COMMITTED)
+        public boolean recoverExpired(UUID id, Instant now) {
+            UUID workflowId = tasks.findWorkflowIdForTask(id)
+                    .orElse(null);
+
+            if (workflowId == null) return false;
+
+            workflows.findByIdForUpdate(workflowId).orElseThrow();
+
+            TaskEntity task = tasks.findById(id).orElseThrow();
+
+            if (task.getStatus() != TaskStatus.RUNNING)
+                return false;
+
+            if (task.getExecutionDeadline() != null
+                    && task.getExecutionDeadline().isAfter(now))
+                return false;
+
+            ClaimedTask expired = new ClaimedTask(
+                    id, workflowId, task.getTaskKey(),
+                    task.getTaskType(), task.getPayload(),
+                    task.getAttemptCount(), task.getMaxAttempts(),
+                    task.getExecutionToken());
+
+            events.record(workflowId, id,
+                    EventType.TASK_EXECUTION_EXPIRED,
+                    "Worker execution expired: " + task.getTaskKey());
+
+            recordFailure(task, expired, "Worker execution expired");
+
+            return true;
+        }
+
+        private void recordFailure(
+                TaskEntity task, ClaimedTask claimed, String message) {
+
+            task.setExecutionToken(null);
+            task.setExecutionDeadline(null);
             task.setError(message);
             if (task.getAttemptCount() >= task.getMaxAttempts()) {
                 task.setStatus(TaskStatus.DEAD_LETTER);
@@ -226,6 +287,37 @@ public final class ExecutionEngine {
                 events.record(claimed.workflowId(), claimed.id(), EventType.TASK_RETRY_SCHEDULED,
                         "Retry scheduled after attempt " + task.getAttemptCount());
             }
+        }
+    }
+
+    @Component
+    @ConditionalOnProperty(
+            prefix = "faultline.scheduler",
+            name = "enabled",
+            havingValue = "true",
+            matchIfMissing = true)
+    public static class ExecutionRecoveryScheduler {
+        private final TaskRepository tasks;
+        private final TaskStateService states;
+        private final FaultlineProperties properties;
+
+        public ExecutionRecoveryScheduler(
+                TaskRepository tasks,
+                TaskStateService states,
+                FaultlineProperties properties) {
+            this.tasks = tasks;
+            this.states = states;
+            this.properties = properties;
+        }
+
+        @Scheduled(fixedDelayString = "${faultline.scheduler.fixed-delay:1s}")
+        public void recoverExpiredExecutions() {
+            Instant now = Instant.now();
+
+            tasks.findExpiredExecutionIds(
+                    now,
+                    PageRequest.of(0, properties.scheduler().batchSize()))
+                    .forEach(id -> states.recoverExpired(id, now));
         }
     }
 

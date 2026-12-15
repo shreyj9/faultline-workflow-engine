@@ -133,4 +133,117 @@ class WorkflowServiceIntegrationTest {
                 .isEqualTo("original-result");
     }
 
+
+    @Test
+    void activeExecutionIsNotRecoveredPrematurely() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var id = workflow.tasks().getFirst().id();
+        states.claim(id).orElseThrow();
+
+        assertThat(states.recoverExpired(
+                id, java.time.Instant.now())).isFalse();
+    }
+
+    @Test
+    void abandonedExecutionIsScheduledForRetry() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var id = workflow.tasks().getFirst().id();
+        states.claim(id).orElseThrow();
+
+        assertThat(states.recoverExpired(
+                id, java.time.Instant.now().plusSeconds(60)))
+                .isTrue();
+
+        var task = workflows.get(workflow.id()).tasks().getFirst();
+
+        assertThat(task.status().name()).isEqualTo("RETRY_WAIT");
+        assertThat(task.error()).contains("expired");
+    }
+
+    @Test
+    void expiredFinalAttemptEntersDeadLetter() {
+        var workflow = workflows.create(new CreateWorkflowRequest(
+                "crash-test",
+                java.util.UUID.randomUUID().toString(),
+                List.of(new CreateTaskRequest(
+                        "build", "NOOP", "{}", List.of(), 1))));
+
+        workflows.start(workflow.id());
+
+        var id = workflow.tasks().getFirst().id();
+        states.claim(id).orElseThrow();
+
+        states.recoverExpired(
+                id, java.time.Instant.now().plusSeconds(60));
+
+        var result = workflows.get(workflow.id());
+
+        assertThat(result.status().name()).isEqualTo("FAILED");
+        assertThat(result.tasks().getFirst().status().name())
+                .isEqualTo("DEAD_LETTER");
+    }
+
+    @Test
+    void staleWorkerCannotOverwriteRecoveredExecution()
+            throws Exception {
+
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var id = workflow.tasks().getFirst().id();
+        var first = states.claim(id).orElseThrow();
+
+        states.recoverExpired(
+                id, java.time.Instant.now().plusSeconds(60));
+
+        Thread.sleep(50);
+
+        var second = states.claim(id).orElseThrow();
+
+        assertThat(second.executionToken())
+                .isNotEqualTo(first.executionToken());
+
+        states.complete(first, "stale-result");
+
+        assertThat(workflows.get(workflow.id())
+                .tasks().getFirst().status().name())
+                .isEqualTo("RUNNING");
+
+        states.complete(second, "recovered-result");
+
+        assertThat(workflows.get(workflow.id())
+                .tasks().getFirst().result())
+                .isEqualTo("recovered-result");
+    }
+
+    @Test
+    void staleExecutionTokenCannotOverwriteReplayedTask() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var id = workflow.tasks().getFirst().id();
+        var first = states.claim(id).orElseThrow();
+
+        states.complete(first, "first-result");
+
+        workflows.replay(workflow.id());
+
+        var second = states.claim(id).orElseThrow();
+
+        assertThat(first.attempt()).isEqualTo(second.attempt());
+        assertThat(first.executionToken())
+                .isNotEqualTo(second.executionToken());
+
+        states.complete(first, "stale-result");
+        states.complete(second, "replayed-result");
+
+        assertThat(workflows.get(workflow.id())
+                .tasks().getFirst().result())
+                .isEqualTo("replayed-result");
+    }
+
 }

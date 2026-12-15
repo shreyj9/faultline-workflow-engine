@@ -35,6 +35,12 @@ public class TaskEntity {
     private Instant createdAt;
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
+    @Column(name = "execution_token", length = 36)
+    private String executionToken;
+
+    @Column(name = "execution_deadline")
+    private Instant executionDeadline;
+
     @Version
     private long version;
 
@@ -63,4 +69,20 @@ public class TaskEntity {
     public String getError() { return error; }
     public void setError(String error) { this.error = error; }
     public Instant getCreatedAt() { return createdAt; }
+
+    public String getExecutionToken() {
+        return executionToken;
+    }
+
+    public void setExecutionToken(String token) {
+        this.executionToken = token;
+    }
+
+    public Instant getExecutionDeadline() {
+        return executionDeadline;
+    }
+
+    public void setExecutionDeadline(Instant deadline) {
+        this.executionDeadline = deadline;
+    }
 }
