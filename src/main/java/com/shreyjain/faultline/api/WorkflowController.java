@@ -51,4 +51,11 @@ public class WorkflowController {
 
     @PostMapping("/api/v1/workflows/{id}/replay")
     public WorkflowResponse replay(@PathVariable UUID id) { return workflows.replay(id); }
+
+    @PostMapping("/api/v1/workflows/{id}/resume")
+    @Operation(summary = "Resume a failed workflow while preserving completed tasks")
+    public WorkflowResponse resume(@PathVariable UUID id) {
+        return workflows.resume(id);
+    }
+
 }

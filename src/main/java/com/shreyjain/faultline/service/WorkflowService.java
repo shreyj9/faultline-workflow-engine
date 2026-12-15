@@ -137,6 +137,61 @@ public class WorkflowService {
     }
 
 
+
+    @Transactional
+    public WorkflowResponse resume(UUID id) {
+        WorkflowEntity workflow = requireForUpdate(id);
+
+        if (workflow.getStatus() != WorkflowStatus.FAILED) {
+            throw new BadRequest(
+                    "Only failed workflows can be resumed");
+        }
+
+        List<TaskEntity> workflowTasks =
+                tasks.findByWorkflowIdOrderByTaskKeyAsc(id);
+
+        boolean activeTasks = workflowTasks.stream()
+                .anyMatch(task ->
+                        task.getStatus() == TaskStatus.RUNNING);
+
+        if (activeTasks) {
+            throw new BadRequest(
+                    "Cannot resume while tasks are still executing");
+        }
+
+        int preserved = 0;
+        int reset = 0;
+
+        for (TaskEntity task : workflowTasks) {
+            // Preserve successful work and its output.
+            if (task.getStatus() == TaskStatus.COMPLETED) {
+                preserved++;
+                continue;
+            }
+
+            // Give unfinished tasks a fresh execution budget.
+            task.setStatus(TaskStatus.PENDING);
+            task.setAttemptCount(0);
+            task.setNextAttemptAt(null);
+            task.setExecutionToken(null);
+            task.setExecutionDeadline(null);
+            task.setResult(null);
+            task.setError(null);
+            reset++;
+        }
+
+        tasks.saveAll(workflowTasks);
+
+        workflow.setStatus(WorkflowStatus.RUNNING);
+        workflows.save(workflow);
+
+        events.record(id, null, EventType.WORKFLOW_RESUMED,
+                "Selective recovery: preserved " + preserved
+                + " completed tasks; reset " + reset + " tasks");
+
+        return response(workflow);
+    }
+
     private WorkflowEntity requireForUpdate(UUID id) {
         return workflows.findByIdForUpdate(id)
                 .orElseThrow(() -> new NotFound(

@@ -246,4 +246,137 @@ class WorkflowServiceIntegrationTest {
                 .isEqualTo("replayed-result");
     }
 
+
+    private com.shreyjain.faultline.api.WorkflowDtos.WorkflowResponse
+    createRecoveryWorkflow() {
+        return workflows.create(new CreateWorkflowRequest(
+                "selective-recovery",
+                java.util.UUID.randomUUID().toString(),
+                List.of(
+                    task("build"),
+                    new CreateTaskRequest(
+                        "test", "NOOP", "{}",
+                        List.of("build"), 1),
+                    task("deploy", "test")
+                )));
+    }
+
+    private java.util.UUID taskId(
+            com.shreyjain.faultline.api.WorkflowDtos.WorkflowResponse w,
+            String key) {
+        return w.tasks().stream()
+                .filter(t -> t.key().equals(key))
+                .findFirst().orElseThrow().id();
+    }
+
+    private com.shreyjain.faultline.api.WorkflowDtos.WorkflowResponse
+    createFailedRecoveryWorkflow() {
+        var w = createRecoveryWorkflow();
+        workflows.start(w.id());
+
+        var build = states.claim(
+                taskId(w, "build")).orElseThrow();
+
+        states.complete(build, "saved-build-result");
+
+        var test = states.claim(
+                taskId(w, "test")).orElseThrow();
+
+        states.fail(test,
+                new IllegalStateException("Test failure"));
+
+        return workflows.get(w.id());
+    }
+
+    @Test
+    void resumePreservesCompletedTasksAndResults() {
+        var failed = createFailedRecoveryWorkflow();
+        var resumed = workflows.resume(failed.id());
+
+        var build = resumed.tasks().stream()
+                .filter(t -> t.key().equals("build"))
+                .findFirst().orElseThrow();
+
+        assertThat(build.status().name())
+                .isEqualTo("COMPLETED");
+        assertThat(build.result())
+                .isEqualTo("saved-build-result");
+        assertThat(build.attemptCount()).isEqualTo(1);
+    }
+
+    @Test
+    void resumeResetsFailedTaskAttemptBudget() {
+        var failed = createFailedRecoveryWorkflow();
+        var resumed = workflows.resume(failed.id());
+
+        var test = resumed.tasks().stream()
+                .filter(t -> t.key().equals("test"))
+                .findFirst().orElseThrow();
+
+        assertThat(test.status().name())
+                .isEqualTo("PENDING");
+        assertThat(test.attemptCount()).isZero();
+        assertThat(test.error()).isNull();
+        assertThat(resumed.status().name())
+                .isEqualTo("RUNNING");
+    }
+
+    @Test
+    void resumedWorkflowCompletesWithoutRepeatingBuild() {
+        var failed = createFailedRecoveryWorkflow();
+        workflows.resume(failed.id());
+
+        assertThat(states.claim(taskId(failed, "build")))
+                .isEmpty();
+
+        var test = states.claim(
+                taskId(failed, "test")).orElseThrow();
+        states.complete(test, "recovered-test");
+
+        var deploy = states.claim(
+                taskId(failed, "deploy")).orElseThrow();
+        states.complete(deploy, "deployed");
+
+        assertThat(workflows.get(failed.id()).status().name())
+                .isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void cannotResumeRunningWorkflow() {
+        var w = createSingleTaskWorkflow();
+        workflows.start(w.id());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> workflows.resume(w.id()))
+                .isInstanceOf(
+                    com.shreyjain.faultline.error.ApiErrors.BadRequest.class);
+    }
+
+    @Test
+    void cannotResumeCompletedWorkflow() {
+        var w = createSingleTaskWorkflow();
+        workflows.start(w.id());
+
+        var claim = states.claim(
+                w.tasks().getFirst().id()).orElseThrow();
+        states.complete(claim, "done");
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> workflows.resume(w.id()))
+                .isInstanceOf(
+                    com.shreyjain.faultline.error.ApiErrors.BadRequest.class);
+    }
+
+    @Test
+    void selectiveRecoveryRespectsDependencies() {
+        var failed = createFailedRecoveryWorkflow();
+        workflows.resume(failed.id());
+
+        assertThat(states.claim(
+                taskId(failed, "deploy"))).isEmpty();
+
+        assertThat(states.claim(
+                taskId(failed, "test"))).isPresent();
+    }
+
 }
