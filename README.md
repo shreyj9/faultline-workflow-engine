@@ -18,6 +18,7 @@ during selective workflow recovery.
 | Benchmark duration | 11.48 seconds |
 | End-to-end throughput | 87.09 tasks/sec |
 | Application crash recovery | 34.73 seconds |
+| Two-instance failover | 34.92 seconds |
 
 Results were measured locally using Docker-backed MySQL and Redis
 on an Apple Silicon MacBook Air. See [validation details](docs/validation.md).
@@ -32,6 +33,7 @@ on an Apple Silicon MacBook Air. See [validation details](docs/validation.md).
 - Redis leases with unique execution ownership
 - Durable execution tokens and expiration tracking
 - Automatic recovery of abandoned task executions
+- Validated cross-instance worker failover
 - Stale execution update protection
 - Exponential-backoff retries and dead-letter handling
 - Selective recovery preserving completed tasks and results
@@ -166,8 +168,8 @@ it while important workflows are executing.
 - Execution recovery uses fixed deadlines.
 - Long-running task heartbeat renewal is not implemented.
 - Execution is not guaranteed exactly once for external effects.
-- Crash recovery was tested through application restart,
-  not simultaneous multi-instance failover.
+- Application restart recovery and controlled two-instance
+  failover have been validated locally.
 - Benchmarks use local synthetic workloads.
 - The API is intended for trusted local development.
   Authentication is not currently implemented.

@@ -62,3 +62,24 @@ against the locally running RepoLens application.
 The benchmark includes workflow submission, dependency-aware
 execution, database persistence and API polling overhead.
 Results represent one local synthetic benchmark run.
+
+## Multi-instance failover validation
+
+Two independent FaultLine application containers shared
+the same MySQL database and Redis server.
+
+The primary container was forcibly terminated during
+task execution. The secondary instance recovered the
+abandoned execution without restarting the primary.
+
+- Application instances: 2
+- Final workflow status: COMPLETED
+- Failover time: 34.92 seconds
+- Expired execution detected: true
+- Preparation task attempts: 1
+- Interrupted task attempts: 2
+- Final task attempts: 1
+- Failover validation: PASS
+
+This was a controlled local cross-instance failover
+experiment, not a production availability guarantee.
