@@ -1,85 +1,179 @@
 # FaultLine — Distributed Workflow Recovery Engine
 
-FaultLine is a Java/Spring Boot service for submitting and executing dependency-aware DAG workflows. It uses MySQL for durable workflow state and Redis leases to prevent multiple workers from claiming the same task.
+FaultLine is an open-source workflow orchestration and failure
+recovery engine built with Java 21, Spring Boot, MySQL and Redis.
 
-## Features
+It executes dependency-aware DAG workflows, detects abandoned
+executions, retries failed tasks and preserves completed work
+during selective workflow recovery.
 
+## Validation Results
+
+| Metric | Result |
+|---|---:|
+| Automated tests | 26 passing |
+| Benchmark workflows | 200/200 completed |
+| Benchmark tasks | 1,000/1,000 completed |
+| Task completion rate | 100% |
+| Benchmark duration | 11.48 seconds |
+| End-to-end throughput | 87.09 tasks/sec |
+| Application crash recovery | 34.73 seconds |
+
+Results were measured locally using Docker-backed MySQL and Redis
+on an Apple Silicon MacBook Air. See [validation details](docs/validation.md).
+
+## Core Features
+
+- Dependency-aware DAG scheduling
+- Cycle and duplicate dependency validation
+- Deterministic topological replay planning
 - Idempotent workflow submission
-- DAG cycle and missing-dependency validation
-- Dependency-aware asynchronous scheduling
-- Redis worker leases with atomic compare-and-delete release
+- Pessimistic database locking for workflow state transitions
+- Redis leases with unique execution ownership
+- Durable execution tokens and expiration tracking
+- Automatic recovery of abandoned task executions
+- Stale execution update protection
 - Exponential-backoff retries and dead-letter handling
-- Append-only event history
-- Stable lexicographic topological replay plans
-- MySQL, JPA, and Flyway persistence
+- Selective recovery preserving completed tasks and results
+- Full workflow replay
+- Append-only execution event history
+- HTTP monitoring with latency measurements
+- Interactive workflow operations dashboard
 - Swagger/OpenAPI documentation
-- Docker Compose and GitHub Actions
-
-## Built-in task types
-
-- `NOOP`: returns success JSON
-- `ECHO`: returns the task payload
-- `DELAY`: sleeps up to 2 seconds; payload example: `{"milliseconds":250}`
-- `FAIL`: always fails so retries and dead-letter behavior can be tested
-
-## Run
-
-```bash
-docker compose up --build
-```
-
-Open:
-
-- Swagger UI: `http://localhost:8081/swagger-ui.html`
-- Health: `http://localhost:8081/actuator/health`
-
-## Local development
-
-```bash
-docker compose up -d mysql redis
-mvn clean test
-mvn spring-boot:run
-```
-
-Use `requests.http` in IntelliJ or VS Code REST Client to create and inspect a workflow.
+- Docker Compose and GitHub Actions CI
 
 ## Architecture
 
 ```text
-REST API -> WorkflowService -> MySQL
-                         |
-                    DAG validation
-
-Scheduler -> Redis lease -> Async execution -> Handler registry
-                                      |
-                               retry / DLQ / events
+Applications / Operations Dashboard
+                 |
+          Spring Boot REST API
+                 |
+          Workflow Service
+                 |
+          MySQL durable state
+                 |
+     Dependency-aware Scheduler
+                 |
+          Redis task leases
+                 |
+        Asynchronous workers
+                 |
+      Task execution / retries
+                 |
+       Recovery and event history
 ```
 
+## Quick Start
 
-## Design decisions
+Requirements: Docker and Docker Compose.
 
-- **MySQL is the durable source of truth.** Workflow, task, dependency, and event state survives application and Redis restarts.
-- **Redis is used for expiring worker leases.** The compare-and-delete release script prevents one worker from releasing another worker's lease.
-- **Tasks run only after dependencies complete.** The scheduler finds candidates, while the transactional claim step verifies dependency state before execution.
-- **Retries use exponential backoff.** Exhausted tasks enter `DEAD_LETTER`, and the workflow moves to `FAILED`.
-- **Replay plans are deterministic.** When several tasks are ready at once, lexicographic ordering produces a stable topological order.
+```bash
+git clone https://github.com/shreyj9/faultline-workflow-engine.git
+cd faultline-workflow-engine
+docker compose up -d --build
+```
 
-## API overview
+Open:
 
-| Method | Endpoint | Purpose |
-|---|---|---|
-| `POST` | `/api/v1/workflows` | Create an idempotent DAG workflow |
-| `GET` | `/api/v1/workflows/{id}` | Read workflow and task state |
-| `POST` | `/api/v1/workflows/{id}/start` | Start execution |
-| `GET` | `/api/v1/workflows/{id}/events` | Read event history |
-| `GET` | `/api/v1/workflows/{id}/replay-plan` | Generate a stable replay order |
-| `POST` | `/api/v1/workflows/{id}/replay` | Reset and replay the workflow |
+- Dashboard: http://localhost:8081/dashboard.html
+- Swagger: http://localhost:8081/swagger-ui.html
+- Health: http://localhost:8081/actuator/health
 
-## Tests
+The NOOP, ECHO, DELAY and FAIL handlers work independently
+of external applications.
+
+HTTP_PROBE requires a reachable configured HTTP endpoint.
+The default target is the locally hosted RepoLens API.
+
+Configure an alternative trusted target using the
+FAULTLINE_PROBE_URL environment variable for the application.
+
+## Task Types
+
+| Type | Purpose |
+|---|---|
+| NOOP | Successful execution |
+| ECHO | Return supplied payload |
+| DELAY | Simulated processing delay |
+| FAIL | Intentional failure for recovery testing |
+| HTTP_PROBE | Monitor a configured HTTP endpoint |
+
+## Workflow API
+
+| Method | Endpoint |
+|---|---|
+| POST | /api/v1/workflows |
+| GET | /api/v1/workflows/{id} |
+| POST | /api/v1/workflows/{id}/start |
+| GET | /api/v1/workflows/{id}/events |
+| GET | /api/v1/workflows/{id}/replay-plan |
+| POST | /api/v1/workflows/{id}/replay |
+| POST | /api/v1/workflows/{id}/resume |
+
+## Failure Recovery
+
+FaultLine stores an execution token and deadline for each
+running task in MySQL.
+
+When an execution expires, the recovery scheduler detects
+the abandoned task and schedules another attempt, subject
+to its retry budget.
+
+Stale execution tokens cannot overwrite newer task state.
+
+Selective recovery resets unfinished tasks while preserving
+completed tasks and their outputs.
+
+## Real Application Demonstration
+
+FaultLine successfully executed an HTTP availability monitoring
+workflow against the locally running RepoLens API.
+
+The workflow captured HTTP response status and latency and
+completed its dependent tasks.
+
+## Testing
+
+Requires Java 21 and Maven.
 
 ```bash
 mvn clean test
 ```
 
-The tests cover DAG validation, cycle rejection, stable topological ordering,
-retry backoff, idempotent workflow creation, and replay-plan generation.
+## Reproduce Benchmarks
+
+Start the Docker Compose application before running:
+
+```bash
+python3 scripts/benchmark.py
+```
+
+To reproduce application crash recovery:
+
+```bash
+python3 scripts/crash_recovery.py
+```
+
+Warning: the crash recovery script intentionally terminates
+and restarts the FaultLine application container. Do not run
+it while important workflows are executing.
+
+## Design Trade-offs and Limitations
+
+- MySQL is the durable source of workflow and task state.
+- Redis provides temporary execution coordination.
+- Execution recovery uses fixed deadlines.
+- Long-running task heartbeat renewal is not implemented.
+- Execution is not guaranteed exactly once for external effects.
+- Crash recovery was tested through application restart,
+  not simultaneous multi-instance failover.
+- Benchmarks use local synthetic workloads.
+- The API is intended for trusted local development.
+  Authentication is not currently implemented.
+- Production deployment and external user adoption have
+  not yet been established.
+
+## License
+
+MIT

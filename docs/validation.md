@@ -47,3 +47,18 @@ against the locally running RepoLens application.
 - Long-running execution heartbeat renewal is not implemented.
 - External production deployment and user adoption have not
   been established.
+
+## Extended 1,000-task benchmark
+
+- Workflows submitted: 200
+- Workflows completed: 200
+- Workflows failed: 0
+- Tasks completed: 1,000
+- Task attempts: 1,000
+- Completion rate: 100%
+- Elapsed time: 11.48 seconds
+- End-to-end throughput: 87.09 tasks/second
+
+The benchmark includes workflow submission, dependency-aware
+execution, database persistence and API polling overhead.
+Results represent one local synthetic benchmark run.
