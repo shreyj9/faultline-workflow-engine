@@ -24,7 +24,13 @@ public interface TaskRepository extends JpaRepository<TaskEntity, UUID> {
               and (t.status = com.shreyjain.faultline.domain.TaskStatus.PENDING
                    or (t.status = com.shreyjain.faultline.domain.TaskStatus.RETRY_WAIT
                        and t.nextAttemptAt <= :now))
-            order by t.createdAt asc
+              and not exists (
+                  select d.id from TaskDependencyEntity d
+                  where d.task.id = t.id
+                    and d.dependsOnTask.status <>
+                        com.shreyjain.faultline.domain.TaskStatus.COMPLETED
+              )
+            order by t.createdAt asc, t.id asc
             """)
     List<UUID> findRunnableCandidateIds(@Param("now") Instant now, Pageable pageable);
 }

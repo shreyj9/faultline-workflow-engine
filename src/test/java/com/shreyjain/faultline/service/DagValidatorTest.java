@@ -53,4 +53,15 @@ class DagValidatorTest {
                 .hasMessageContaining("Duplicate");
     }
 
+
+    @Test
+    void rejectsDuplicateDependencies() {
+        assertThatThrownBy(() -> validator.validate(List.of(
+                task("build"),
+                task("deploy", "build", "build")
+        )))
+                .isInstanceOf(BadRequest.class)
+                .hasMessageContaining("Duplicate dependency");
+    }
+
 }

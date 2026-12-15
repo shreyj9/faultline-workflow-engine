@@ -27,4 +27,43 @@ class WorkflowServiceIntegrationTest {
     private CreateTaskRequest task(String key, String... parents) {
         return new CreateTaskRequest(key, "NOOP", "{}", List.of(parents), 3);
     }
+
+    @Autowired
+    com.shreyjain.faultline.repository.TaskRepository taskRepository;
+
+    @Autowired
+    com.shreyjain.faultline.execution.ExecutionEngine.TaskStateService states;
+
+    @Test
+    void schedulerDispatchesOnlyReadyTasks() {
+        var workflow = workflows.create(new CreateWorkflowRequest(
+                "scheduler-test", "scheduler-readiness-001",
+                List.of(task("build"), task("test", "build"))));
+
+        workflows.start(workflow.id());
+
+        var buildId = workflow.tasks().stream()
+                .filter(t -> t.key().equals("build"))
+                .findFirst().orElseThrow().id();
+
+        var testId = workflow.tasks().stream()
+                .filter(t -> t.key().equals("test"))
+                .findFirst().orElseThrow().id();
+
+        var candidates = taskRepository.findRunnableCandidateIds(
+                java.time.Instant.now(),
+                org.springframework.data.domain.PageRequest.of(0, 100));
+
+        assertThat(candidates).contains(buildId).doesNotContain(testId);
+
+        var claimed = states.claim(buildId).orElseThrow();
+        states.complete(claimed, "{}");
+
+        candidates = taskRepository.findRunnableCandidateIds(
+                java.time.Instant.now(),
+                org.springframework.data.domain.PageRequest.of(0, 100));
+
+        assertThat(candidates).contains(testId).doesNotContain(buildId);
+    }
+
 }

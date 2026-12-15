@@ -16,7 +16,13 @@ public class DagValidator {
             }
         }
         for (CreateTaskRequest task : tasks) {
+            Set<String> seenDependencies = new HashSet<>();
             for (String dependency : task.dependsOn()) {
+                if (!seenDependencies.add(dependency)) {
+                    throw new BadRequest(
+                            "Duplicate dependency for task '"
+                            + task.key() + "': " + dependency);
+                }
                 if (!byKey.containsKey(dependency)) {
                     throw new BadRequest("Task '" + task.key() + "' depends on missing task '" + dependency + "'");
                 }

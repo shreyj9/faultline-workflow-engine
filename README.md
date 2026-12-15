@@ -30,8 +30,8 @@ docker compose up --build
 
 Open:
 
-- Swagger UI: `http://localhost:8080/swagger-ui.html`
-- Health: `http://localhost:8080/actuator/health`
+- Swagger UI: `http://localhost:8081/swagger-ui.html`
+- Health: `http://localhost:8081/actuator/health`
 
 ## Local development
 
