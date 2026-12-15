@@ -17,6 +17,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Isolation;
 
 import java.time.*;
 import java.util.*;
@@ -140,8 +141,19 @@ public final class ExecutionEngine {
             this.retry = retry; this.events = events;
         }
 
-        @Transactional
+        @Transactional(isolation = Isolation.READ_COMMITTED)
         public Optional<ClaimedTask> claim(UUID id) {
+            UUID workflowId = tasks.findWorkflowIdForTask(id)
+                    .orElse(null);
+
+            if (workflowId == null) return Optional.empty();
+
+            WorkflowEntity workflow = workflows
+                    .findByIdForUpdate(workflowId).orElseThrow();
+
+            if (workflow.getStatus() != WorkflowStatus.RUNNING)
+                return Optional.empty();
+
             TaskEntity task = tasks.findById(id).orElse(null);
             if (task == null || !(task.getStatus() == TaskStatus.PENDING || task.getStatus() == TaskStatus.RETRY_WAIT))
                 return Optional.empty();
@@ -158,9 +170,17 @@ public final class ExecutionEngine {
                     task.getTaskType(), task.getPayload(), task.getAttemptCount(), task.getMaxAttempts()));
         }
 
-        @Transactional
+        @Transactional(isolation = Isolation.READ_COMMITTED)
         public void complete(ClaimedTask claimed, String result) {
+            workflows.findByIdForUpdate(claimed.workflowId())
+                    .orElseThrow();
+
             TaskEntity task = tasks.findById(claimed.id()).orElseThrow();
+
+            if (task.getStatus() != TaskStatus.RUNNING
+                    || task.getAttemptCount() != claimed.attempt()) {
+                return;
+            }
             task.setStatus(TaskStatus.COMPLETED);
             task.setResult(result);
             task.setError(null);
@@ -175,9 +195,17 @@ public final class ExecutionEngine {
             }
         }
 
-        @Transactional
+        @Transactional(isolation = Isolation.READ_COMMITTED)
         public void fail(ClaimedTask claimed, Exception exception) {
+            workflows.findByIdForUpdate(claimed.workflowId())
+                    .orElseThrow();
+
             TaskEntity task = tasks.findById(claimed.id()).orElseThrow();
+
+            if (task.getStatus() != TaskStatus.RUNNING
+                    || task.getAttemptCount() != claimed.attempt()) {
+                return;
+            }
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
             task.setError(message);
             if (task.getAttemptCount() >= task.getMaxAttempts()) {
@@ -217,7 +245,8 @@ public final class ExecutionEngine {
         @Async("faultlineTaskExecutor")
         public void execute(UUID taskId) {
             String key = "faultline:task:" + taskId;
-            if (!leases.acquire(key, workerId, properties.lease().duration())) return;
+            String leaseOwner = workerId + ":" + UUID.randomUUID();
+            if (!leases.acquire(key, leaseOwner, properties.lease().duration())) return;
             try {
                 Optional<ClaimedTask> claimed = states.claim(taskId);
                 if (claimed.isEmpty()) return;
@@ -228,7 +257,7 @@ public final class ExecutionEngine {
                     states.fail(claimed.get(), ex);
                 }
             } finally {
-                leases.release(key, workerId);
+                leases.release(key, leaseOwner);
             }
         }
     }

@@ -69,9 +69,16 @@ public class WorkflowService {
 
     @Transactional
     public WorkflowResponse start(UUID id) {
-        WorkflowEntity workflow = require(id);
-        if (workflow.getStatus() == WorkflowStatus.COMPLETED) {
-            throw new BadRequest("Completed workflows must be replayed instead of restarted");
+        WorkflowEntity workflow = requireForUpdate(id);
+
+        if (workflow.getStatus() == WorkflowStatus.RUNNING) {
+            return response(workflow);
+        }
+
+        if (workflow.getStatus() != WorkflowStatus.CREATED) {
+            throw new BadRequest(
+                    "Only newly created workflows can be started. "
+                    + "Failed or completed workflows must be replayed.");
         }
         workflow.setStatus(WorkflowStatus.RUNNING);
         workflows.save(workflow);
@@ -92,7 +99,24 @@ public class WorkflowService {
 
     @Transactional
     public WorkflowResponse replay(UUID id) {
-        WorkflowEntity workflow = require(id);
+        WorkflowEntity workflow = requireForUpdate(id);
+
+        if (workflow.getStatus() == WorkflowStatus.RUNNING
+                || workflow.getStatus() == WorkflowStatus.CREATED) {
+            throw new BadRequest(
+                    "Only completed or failed workflows can be replayed");
+        }
+
+        boolean activeTasks = tasks
+                .findByWorkflowIdOrderByTaskKeyAsc(id)
+                .stream()
+                .anyMatch(task -> task.getStatus() == TaskStatus.RUNNING);
+
+        if (activeTasks) {
+            throw new BadRequest(
+                    "Cannot replay while tasks are still executing");
+        }
+
         ReplayPlanResponse plan = replayPlan(id);
         List<TaskEntity> workflowTasks = tasks.findByWorkflowIdOrderByTaskKeyAsc(id);
         for (TaskEntity task : workflowTasks) {
@@ -108,6 +132,13 @@ public class WorkflowService {
         events.record(id, null, EventType.WORKFLOW_REPLAYED,
                 "Replay order: " + String.join(" -> ", plan.deterministicTaskOrder()));
         return response(workflow);
+    }
+
+
+    private WorkflowEntity requireForUpdate(UUID id) {
+        return workflows.findByIdForUpdate(id)
+                .orElseThrow(() -> new NotFound(
+                        "Workflow not found: " + id));
     }
 
     private WorkflowEntity require(UUID id) {

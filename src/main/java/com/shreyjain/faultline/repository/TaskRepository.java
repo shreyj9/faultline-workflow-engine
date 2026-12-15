@@ -33,4 +33,8 @@ public interface TaskRepository extends JpaRepository<TaskEntity, UUID> {
             order by t.createdAt asc, t.id asc
             """)
     List<UUID> findRunnableCandidateIds(@Param("now") Instant now, Pageable pageable);
+
+    @Query("select t.workflow.id from TaskEntity t where t.id = :id")
+    java.util.Optional<UUID> findWorkflowIdForTask(
+            @Param("id") UUID id);
 }

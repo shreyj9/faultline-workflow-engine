@@ -66,4 +66,71 @@ class WorkflowServiceIntegrationTest {
         assertThat(candidates).contains(testId).doesNotContain(buildId);
     }
 
+
+    private com.shreyjain.faultline.api.WorkflowDtos.WorkflowResponse
+    createSingleTaskWorkflow() {
+        return workflows.create(new CreateWorkflowRequest(
+                "safety-test",
+                java.util.UUID.randomUUID().toString(),
+                List.of(task("build"))));
+    }
+
+    @Test
+    void cannotClaimTaskBeforeWorkflowStarts() {
+        var workflow = createSingleTaskWorkflow();
+
+        assertThat(states.claim(workflow.tasks().getFirst().id()))
+                .isEmpty();
+    }
+
+    @Test
+    void repeatedStartIsIdempotent() {
+        var workflow = createSingleTaskWorkflow();
+
+        workflows.start(workflow.id());
+        var second = workflows.start(workflow.id());
+
+        assertThat(second.status())
+                .isEqualTo(
+                    com.shreyjain.faultline.domain.WorkflowStatus.RUNNING);
+    }
+
+    @Test
+    void cannotReplayRunningWorkflow() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(
+                () -> workflows.replay(workflow.id()))
+                .isInstanceOf(
+                    com.shreyjain.faultline.error.ApiErrors.BadRequest.class);
+    }
+
+    @Test
+    void taskCannotBeClaimedTwice() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var taskId = workflow.tasks().getFirst().id();
+
+        assertThat(states.claim(taskId)).isPresent();
+        assertThat(states.claim(taskId)).isEmpty();
+    }
+
+    @Test
+    void staleCompletionCannotOverwriteCompletedResult() {
+        var workflow = createSingleTaskWorkflow();
+        workflows.start(workflow.id());
+
+        var claimed = states.claim(
+                workflow.tasks().getFirst().id()).orElseThrow();
+
+        states.complete(claimed, "original-result");
+        states.complete(claimed, "stale-result");
+
+        assertThat(workflows.get(workflow.id())
+                .tasks().getFirst().result())
+                .isEqualTo("original-result");
+    }
+
 }
