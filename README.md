@@ -179,3 +179,61 @@ it while important workflows are executing.
 ## License
 
 MIT
+
+## Real-world telemetry processing integration
+
+FaultLine orchestrates a three-stage GPS processing
+pipeline using the independent Navigation Telemetry
+Validator project through an HTTP processing adapter.
+
+Pipeline:
+1. Inspect GPS observations and verify dataset identity.
+2. Execute geographic and temporal anomaly validation.
+3. Generate and persist a validation report.
+
+### Verified integration results
+
+| Metric | Result |
+|---|---:|
+| Real GPS observations | 5,908 |
+| Trajectories | 5 |
+| Potential anomalies flagged | 13 |
+| End-to-end execution | 3.08 seconds |
+| Processing stages completed | 3/3 |
+| Repeated validation requests cached | 5/5 |
+| Service outage dead-letter handling | PASS |
+| Failed workflow recovery via resume | PASS |
+
+### Reproduce the integration
+
+Clone the Navigation Telemetry Validator repository:
+
+https://github.com/shreyj9/navigation-telemetry-validator
+
+Install its Python dependencies and obtain the GeoLife
+dataset as described in that project's documentation.
+
+Set NAVIGATION_HOME to the Navigation repository path.
+
+Start FaultLine with Docker Compose.
+
+Start the adapter using Navigation's Python environment:
+
+    python -m uvicorn service:app \
+      --app-dir integrations/navigation \
+      --host 0.0.0.0 --port 8091
+
+In a separate terminal, submit the workflow:
+
+    python3 scripts/telemetry_workflow.py
+
+Reports are stored in integrations/navigation/output/.
+
+### Integration limitations
+
+This integration was validated locally using real
+historical GPS data, not live production traffic.
+Sequential duplicate validation requests reuse persisted
+results. Exactly-once execution under concurrent requests
+is not guaranteed. The adapter is intended for trusted
+local development environments only.

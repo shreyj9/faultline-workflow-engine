@@ -83,3 +83,20 @@ abandoned execution without restarting the primary.
 
 This was a controlled local cross-instance failover
 experiment, not a production availability guarantee.
+
+## Navigation telemetry integration - December 17, 2026
+
+- 5,908 real GPS observations across five trajectories.
+- Three HTTP processing stages completed in 3.08 seconds.
+- 13 potential anomalies flagged.
+- Five repeated validation requests reused cached results.
+- Original validation file contents and modification
+  timestamp remained unchanged.
+- Service unavailability exhausted five retry attempts
+  and correctly triggered dead-letter handling.
+- After restoring the service, the resume endpoint
+  recovered the original failed workflow successfully.
+- All 26 existing automated tests continued to pass.
+
+The integration reuses Navigation's existing GPS validator
+without modifying its source code.
