@@ -1,0 +1,17 @@
+{
+  "timestamp": "2026-12-20T01:00:00.366551+00:00",
+  "mode": "redis-outage",
+  "configured_worker_count": 1,
+  "trials": [
+    {
+      "scenario": "redis_outage",
+      "workflow_id": "6b755332-3b94-4d48-a23c-5485e04271e8",
+      "attempts_during_outage": 0,
+      "final_status": "COMPLETED",
+      "final_task_attempts": 5,
+      "recovery_seconds": 2.21,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

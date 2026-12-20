@@ -1,0 +1,36 @@
+{
+  "timestamp": "2026-12-20T01:01:19.875489+00:00",
+  "mode": "benchmark",
+  "configured_worker_count": 2,
+  "trials": [
+    {
+      "workflows": 100,
+      "completed_workflows": 100,
+      "failed_workflows": 0,
+      "total_tasks": 500,
+      "completed_tasks": 500,
+      "elapsed_seconds": 3.755,
+      "tasks_per_second": 133.16,
+      "p95_observed_workflow_latency_seconds": 3.408,
+      "task_attempts": 500,
+      "extra_attempts": 0,
+      "completion_rate_percent": 100.0,
+      "passed": true
+    },
+    {
+      "workflows": 100,
+      "completed_workflows": 100,
+      "failed_workflows": 0,
+      "total_tasks": 500,
+      "completed_tasks": 500,
+      "elapsed_seconds": 3.094,
+      "tasks_per_second": 161.58,
+      "p95_observed_workflow_latency_seconds": 2.806,
+      "task_attempts": 500,
+      "extra_attempts": 0,
+      "completion_rate_percent": 100.0,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

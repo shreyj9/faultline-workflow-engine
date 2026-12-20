@@ -237,3 +237,118 @@ Sequential duplicate validation requests reuse persisted
 results. Exactly-once execution under concurrent requests
 is not guaranteed. The adapter is intended for trusted
 local development environments only.
+
+## Reliability and scalability validation
+
+FaultLine includes reproducible experiments for worker failure,
+cross-instance failover, Redis outages, and horizontal scaling.
+
+### Local scalability results
+
+Each configuration was evaluated using two trials of 100 DAG
+workflows containing five NOOP tasks per workflow. Both worker
+instances shared the same MySQL and Redis infrastructure.
+
+| Metric | One worker | Two workers |
+|---|---:|---:|
+| Mean throughput (tasks/sec) | 82.28 | 147.37 |
+| Mean trial p95 observed latency (seconds) | 5.481 | 3.107 |
+| Completed tasks | 1,000 | 1,000 |
+| Completion rate | 100% | 100% |
+| Additional recorded task attempts | 0 | 0 |
+
+Adding a second worker improved mean throughput by 79.1%
+and reduced mean trial p95 observed workflow latency by 43.3%.
+
+### Redis outage experiment
+
+- Redis was deliberately stopped before workflow submission.
+- No task attempts were recorded during the outage.
+- Redis was restored without restarting the application.
+- The workflow completed automatically in 2.21 seconds after
+  initiating Redis restoration.
+- All five tasks completed with one attempt each.
+
+### Reproduce the experiments
+
+Start the application:
+
+```bash
+docker compose up -d --build
+```
+
+After the health endpoint reports UP, run the single-worker benchmark:
+
+```bash
+python3 scripts/reliability_validation.py benchmark \
+  --workers 1 --workflows 100 --trials 2 \
+  --output results/reliability-single-worker.json
+```
+
+Run the Redis outage experiment:
+
+```bash
+python3 scripts/reliability_validation.py redis-outage \
+  --output results/reliability-redis-outage.json
+```
+
+Start a second worker:
+
+```bash
+docker compose run -d --no-deps \
+  --name faultline-validation-worker-2 \
+  -p 127.0.0.1:8082:8080 app
+```
+
+After both instances report healthy, run:
+
+```bash
+python3 scripts/reliability_validation.py benchmark \
+  --workers 2 --workflows 100 --trials 2 \
+  --output results/reliability-two-workers.json
+```
+
+Remove the additional test worker when finished:
+
+```bash
+docker rm -f faultline-validation-worker-2
+```
+
+### Raw results
+
+- [Single-worker benchmark](results/reliability-single-worker.json)
+- [Two-worker benchmark](results/reliability-two-workers.json)
+- [Redis outage experiment](results/reliability-redis-outage.json)
+
+### Reliability guarantees and limitations
+
+MySQL remains the durable source of workflow state. Redis supports
+distributed worker coordination, while execution fencing protects
+persisted task state against stale execution attempts.
+
+Interrupted tasks may be retried. External task handlers must
+therefore be designed to tolerate repeated execution, typically
+through idempotency keys or deduplication.
+
+These experiments demonstrate local orchestration performance
+and specific recovery scenarios, not production-scale guarantees.
+The benchmark uses synthetic NOOP tasks, two sequential trials
+per configuration, and shared hardware. Observed workflow latency
+includes client submission and polling overhead. Worker count is
+configured externally and recorded by the benchmark as metadata.
+
+The experiments do not establish exactly-once external side effects,
+per-worker utilization, database high availability, or performance
+on arbitrary workloads.
+
+The Navigation Telemetry integration provides a separate practical
+workload using real GPS observations.
+
+### Benchmark environment
+
+Local development environment:
+
+- Processor: Apple M5
+- Host memory (bytes): 17179869184
+- Docker CPUs: 10
+- Docker memory (bytes): 8319504384
