@@ -1,0 +1,150 @@
+{
+  "title": "FaultLine - Distributed Workflow Observability",
+  "uid": "faultline-observability",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Available Workers",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(up{job=\"faultline\"})",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Workflow and Task Events",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event) (faultline_events_total)",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Recent Event Rate",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (event) (rate(faultline_events_total[1m]))",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "HTTP Requests per Second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_seconds_count[1m]))",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Mean HTTP Request Latency (Seconds)",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(http_server_requests_seconds_sum[1m])) / sum(rate(http_server_requests_seconds_count[1m]))",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "JVM Heap Usage",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "faultline-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (instance) (jvm_memory_used_bytes{area=\"heap\"})",
+          "legendFormat": "{{event}} {{instance}}",
+          "instant": false
+        }
+      ]
+    }
+  ]
+}

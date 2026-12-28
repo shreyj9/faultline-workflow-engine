@@ -352,3 +352,110 @@ Local development environment:
 - Host memory (bytes): 17179869184
 - Docker CPUs: 10
 - Docker memory (bytes): 8319504384
+
+## Extended scalability and observability evaluation
+
+### Observability
+
+FaultLine supports Prometheus instrumentation and a provisioned
+six-panel Grafana dashboard covering:
+
+- Available worker scrape targets
+- Workflow and task event counters
+- Recent event rates
+- HTTP request throughput
+- Mean HTTP request latency
+- JVM heap usage by instance
+
+Event counters use bounded event-type labels and are incremented
+after successful transaction commits during normal transactional
+execution.
+
+### Extended horizontal scaling benchmark
+
+Two trials of 100 five-task DAG workflows were executed for each
+configuration using synthetic NOOP tasks.
+
+| Metric | 1 worker | 2 workers | 4 workers |
+|---|---:|---:|---:|
+| Mean throughput (tasks/sec) | 81.37 | 111.84 | 205.84 |
+| Mean trial p95 observed latency (seconds) | 5.726 | 4.277 | 2.098 |
+| Completed tasks | 1,000 | 1,000 | 1,000 |
+| Completion rate | 100% | 100% | 100% |
+| Additional recorded attempts | 0 | 0 | 0 |
+
+Four workers achieved approximately 2.53x single-worker throughput
+and reduced mean trial p95 observed workflow latency by 63.4%.
+
+All 3,000 benchmark tasks completed successfully.
+
+### Database outage and idempotency experiment
+
+MySQL was stopped after a running task was observed and then
+restored.
+
+- Workflow completed automatically after restoration.
+- Recovery was observed in 29.26 seconds.
+- Completed preparation work was preserved.
+- The interrupted processing task completed on its second attempt.
+- All other tasks completed on their first attempt.
+- Eight concurrent repeated submissions using an existing
+  idempotency key returned the same workflow ID.
+
+### Run the monitoring environment
+
+```bash
+docker compose \
+  -f docker-compose.yml \
+  -f docker-compose.observability.yml \
+  up -d --build
+```
+
+- Grafana: http://localhost:3001/d/faultline-observability
+- Prometheus: http://localhost:9091
+- Application metrics: http://localhost:8081/actuator/prometheus
+
+Optional additional workers:
+
+```bash
+for n in 2 3 4; do
+  docker compose run -d --no-deps \
+    --name faultline-validation-worker-$n \
+    -p 127.0.0.1:808$n:8080 app
+done
+```
+
+Wait for each worker's health endpoint to report UP before
+benchmarking.
+
+### Reproduce validation
+
+Use scripts/reliability_validation.py with identical workloads
+and two trials for each externally configured worker count.
+
+Remove additional workers before running:
+
+```bash
+python3 scripts/database_recovery.py
+```
+
+### Raw experimental results
+
+- [One worker](results/final-single-worker.json)
+- [Two workers](results/final-two-workers.json)
+- [Four workers](results/final-four-workers.json)
+- [Database recovery](results/final-database-recovery.json)
+
+### Experimental limitations
+
+These are controlled local experiments on shared hardware with
+other development containers running. They do not establish
+production-scale performance or exactly-once external side effects.
+
+Repeated submission validation covered existing idempotency keys,
+not simultaneous first-time submissions.
+
+Prometheus counters are process-local and reset on restart.
+Worker availability represents successful metric scrapes, not a
+guarantee of scheduler health. The monitoring environment is
+configured for local demonstration access, not public deployment.

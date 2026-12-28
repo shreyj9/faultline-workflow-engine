@@ -20,7 +20,7 @@ spring:
       timeout: 2s
 
 management:
-  endpoints.web.exposure.include: health,info,metrics
+  endpoints.web.exposure.include: health,info,metrics,prometheus
   endpoint.health.show-details: always
 springdoc.swagger-ui.path: /swagger-ui.html
 

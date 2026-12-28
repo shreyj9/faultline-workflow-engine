@@ -1,0 +1,31 @@
+{
+  "workflow_id": "b0e24a8f-6a30-46f6-9c26-64d0e5957d56",
+  "repeated_submissions": 8,
+  "idempotency_passed": true,
+  "final_status": "COMPLETED",
+  "recovery_seconds": 29.26,
+  "completed_work_preserved": true,
+  "tasks": [
+    {
+      "key": "finalize",
+      "status": "COMPLETED",
+      "attempts": 1
+    },
+    {
+      "key": "finish",
+      "status": "COMPLETED",
+      "attempts": 1
+    },
+    {
+      "key": "prepare",
+      "status": "COMPLETED",
+      "attempts": 1
+    },
+    {
+      "key": "process",
+      "status": "COMPLETED",
+      "attempts": 2
+    }
+  ],
+  "passed": true
+}
